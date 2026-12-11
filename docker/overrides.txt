@@ -1,0 +1,4 @@
+# TorchTitan requests CUDA attention extras. Its Ascend override uses plain attn-gym.
+attn-gym==0.0.17
+# Last OpenCV series with Python 3.12 wheels for the PR's NumPy 1.26 ABI.
+opencv-python-headless==4.11.0.86

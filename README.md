@@ -1,0 +1,29 @@
+# TorchTitan RL on Ascend 950
+
+Pushes to `main` build a Linux ARM64 image for the Ascend 950DT and publish it to `quay.io/lxb007981/torchtitan_ascend` with tags `950`, `latest`, and `950-<git-sha>`. The workflow uses the repository secrets `QUAY_ROBOT_ACCOUNT` and `QUAY_ROBOT_PWD`. It caches the patched TorchNPU and Triton wheels independently in Quay, so changing a recipe or the launch script can reuse both builds.
+
+## Launch Qwen3-0.6B
+
+On an ARM64 Ascend 950DT host with the Ascend Docker runtime and a CANN 9.2.1-compatible driver, set `MODEL_DIR` to a local Hugging Face Qwen3-0.6B checkpoint directory containing the weights, tokenizer and config. The default alphabet-sort recipe uses one training NPU and one generation NPU.
+
+```bash
+mkdir -p "$PWD/output"
+docker run --rm --runtime=ascend --ipc=host \
+  -e ASCEND_VISIBLE_DEVICES=0,1 -e TITANRL_NPU_DEVICES=0,1 \
+  -v "${MODEL_DIR:?set MODEL_DIR}:/models/Qwen3-0.6B:ro" \
+  -v "$PWD/output:/output" \
+  quay.io/lxb007981/torchtitan_ascend:950
+```
+
+The dense recipe fetches `kalomaze/alphabetic-arxiv-authors-it1` by default. For offline runs, mount a local copy loadable by Hugging Face Datasets and set `TITANRL_DATASET` to its container path.
+
+## Select another recipe
+
+Append `launch-rl --module torchtitan_ascend_recipes.rl.alphabet_sort --config <name>` after the image name. Mount the recipe's model assets and dataset and set `TITANRL_HF_ASSETS` and `TITANRL_DATASET` to their container paths. Set both device variables in the example to expose the required NPUs.
+
+| Config | Assets | NPU assignment |
+| --- | --- | --- |
+| `rl_grpo_qwen3_moe_ep2_ascend` | Reduced two-layer Qwen3-30B-A3B BF16 checkpoint and tokenizer | `0,1,2,3` (two training, two generation) |
+| `rl_grpo_kimi_k3_debug_ascend` | Kimi K3 debug tokenizer and text assets, with random initial weights | `0,1` (one training, one generation) |
+
+The Dockerfile pins the source from [TorchTitan-Ascend PR 326](https://atomgit.com/Ascend/torchtitan-ascend/pull/326/). Its launcher is `python -m torchtitan_ascend.experiments.rl.train`. The vLLM and vLLM-Ascend builds use the 0.30.0 sources with the PR's PyTorch 2.15 stack and A5 FLA wheel. The CANN base and vLLM build pattern follow the [verl A5 Dockerfile](https://github.com/verl-project/verl/blob/main/docker/ascend/Dockerfile.ascend_9.2.1_a5).
