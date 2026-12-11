@@ -1,0 +1,54 @@
+name: Sync Ascend 950 image to ACR
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_sha:
+        description: Full commit SHA of the image published to Quay
+        required: true
+        type: string
+  workflow_call:
+    secrets:
+      ACR_IMAGE:
+        required: true
+      ACR_USERNAME:
+        required: true
+      ACR_PASSWORD:
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: sync-titanrl-950-acr
+  queue: max
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Select Quay release tags
+        env:
+          BUILD_SHA: ${{ inputs.build_sha || github.sha }}
+          QUAY_IMAGE: quay.io/lxb007981/torchtitan_ascend
+          ACR_IMAGE: ${{ secrets.ACR_IMAGE }}
+        run: |
+          if [[ ! "$BUILD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Enter the full 40-character commit SHA from the Quay build."
+            exit 1
+          fi
+          : "${ACR_IMAGE:?Set ACR_IMAGE to the full ACR repository path}"
+          jq -n --arg registry "${ACR_IMAGE%%/*}" \
+            '{($registry): {username: "${ACR_USERNAME}", password: "${ACR_PASSWORD}"}}' > auth.json
+          jq -n --arg source "$QUAY_IMAGE:950-$BUILD_SHA,950,latest" --arg target "$ACR_IMAGE" \
+            '{($source): $target}' > images.json
+
+      - name: Copy release tags to ACR
+        uses: hhyasdf/image-sync-action@70c95201f2e3429ea13723c9a32a940c04964625 # v1.1
+        with:
+          version: v1.5.5
+          auth_file: ./auth.json
+          images_file: ./images.json
+          retries: 3
+        env:
+          ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
+          ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}

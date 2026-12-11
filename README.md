@@ -2,6 +2,18 @@
 
 Pushes to `main` build a Linux ARM64 image for the Ascend 950DT and publish it to `quay.io/lxb007981/torchtitan_ascend` with tags `950`, `latest`, and `950-<git-sha>`. The workflow uses the repository secrets `QUAY_ROBOT_ACCOUNT` and `QUAY_ROBOT_PWD`. It caches the patched TorchNPU and Triton wheels independently in Quay, so changing a recipe or the launch script can reuse both builds.
 
+## Mirror release images to Alibaba Cloud ACR
+
+After a successful Quay publish, the build workflow copies `950-<git-sha>`, `950`, and `latest` to the same tags in ACR. Set the repository secret `ACR_IMAGE` to the full destination repository path (registry hostname, namespace, and repository name, without a URL scheme or tag). Set `ACR_USERNAME` and `ACR_PASSWORD` to registry credentials with push access.
+
+To sync an existing build, select **Actions → Sync Ascend 950 image to ACR → Run workflow** and enter the published build’s full commit SHA. From a checkout of the published commit, run the equivalent command with the GitHub CLI.
+
+```bash
+gh workflow run sync-acr.yml --ref main -f build_sha="$(git rev-parse HEAD)"
+```
+
+The versioned tag comes from the selected build. The two rolling tags follow their current values on Quay, including when you sync an older build.
+
 ## Launch Qwen3-0.6B
 
 On an ARM64 Ascend 950DT host with the Ascend Docker runtime and a CANN 9.2.1-compatible driver, set `MODEL_DIR` to a local Hugging Face Qwen3-0.6B checkpoint directory containing the weights, tokenizer and config. The default alphabet-sort recipe uses one training NPU and one generation NPU.

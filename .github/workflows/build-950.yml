@@ -73,3 +73,11 @@ jobs:
             type=registry,ref=${{ env.IMAGE }}:cache-950-triton-ascend-wheel
             type=registry,ref=${{ env.IMAGE }}:cache-950-rl
           cache-to: type=registry,ref=${{ env.IMAGE }}:cache-950-rl,mode=max,oci-mediatypes=true,image-manifest=true
+
+  sync-acr:
+    needs: publish
+    uses: ./.github/workflows/sync-acr.yml
+    secrets:
+      ACR_IMAGE: ${{ secrets.ACR_IMAGE }}
+      ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
+      ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
