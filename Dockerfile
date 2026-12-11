@@ -122,8 +122,11 @@ RUN git init -q && git fetch --depth=1 https://github.com/pytorch/torchtitan.git
 ARG TORCHSTORE_REV=a219401a9dc5923420de5e4350bc6fb1f50e1f63
 RUN uv pip install --no-deps "git+https://github.com/meta-pytorch/torchstore.git@${TORCHSTORE_REV}"
 COPY --from=ascend-source /opt/torchtitan-ascend /opt/torchtitan-ascend
+# Importing vllm_ascend initializes TorchNPU and requires the host driver.
+# Check the SoC recorded by the wheel builder directly on the hosted runner.
 RUN uv pip install --no-deps -e /opt/torchtitan-ascend \
-    && python -c 'from monarch.actor import default_bootstrap_cmd; from torchstore import ClientType; from vllm_ascend._build_info import __device_type__; assert __device_type__ == "A5" and ClientType.ROUTING' \
+    && python -c 'from monarch.actor import default_bootstrap_cmd; from torchstore import ClientType; assert ClientType.ROUTING' \
+    && grep -Fxq "__device_type__ = 'A5'" "$VIRTUAL_ENV/lib/python3.12/site-packages/vllm_ascend/_build_info.py" \
     && test -d "$VIRTUAL_ENV/lib/python3.12/site-packages/fla_npu/opp/vendors/fla_npu_transformer"
 ENV TORCH_DEVICE_BACKEND_AUTOLOAD=1 \
     TORCHINDUCTOR_NPU_BACKEND=triton_experimental \
