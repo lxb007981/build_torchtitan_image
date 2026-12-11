@@ -48,6 +48,9 @@ jobs:
           version: v1.5.5
           auth_file: ./auth.json
           images_file: ./images.json
+          # ACR accepts the runtime image but rejects the unknown/unknown provenance manifest.
+          os: linux
+          arch: arm64
           retries: 3
         env:
           ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
