@@ -50,12 +50,15 @@ jobs:
     needs: wheels
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 360
+    outputs:
+      rl_status: ${{ steps.rl.outcome }}
     steps:
       - *checkout
       - *disk
       - *buildx
       - *quay
-      - uses: docker/build-push-action@v6
+      - id: rl
+        uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/arm64
@@ -73,10 +76,25 @@ jobs:
             type=registry,ref=${{ env.IMAGE }}:cache-950-triton-ascend-wheel
             type=registry,ref=${{ env.IMAGE }}:cache-950-rl
           cache-to: type=registry,ref=${{ env.IMAGE }}:cache-950-rl,mode=max,oci-mediatypes=true,image-manifest=true
+      - name: Publish Qwen4 RL development image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile.qwen4
+          platforms: linux/arm64
+          build-args: RL_IMAGE=${{ env.IMAGE }}@${{ steps.rl.outputs.digest }}
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:950-qwen4
+            ${{ env.IMAGE }}:950-qwen4-${{ github.sha }}
 
   sync-acr:
     needs: publish
+    # Mirror the regular release even if the development image failed.
+    if: ${{ !cancelled() && needs.publish.outputs.rl_status == 'success' }}
     uses: ./.github/workflows/sync-acr.yml
+    with:
+      include_qwen4: ${{ needs.publish.result == 'success' }}
     secrets:
       ACR_IMAGE: ${{ secrets.ACR_IMAGE }}
       ACR_USERNAME: ${{ secrets.ACR_USERNAME }}

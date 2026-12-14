@@ -2,6 +2,20 @@
 
 Pushes to `main` build a Linux ARM64 image for the Ascend 950DT and publish it to `quay.io/lxb007981/torchtitan_ascend` with tags `950`, `latest`, and `950-<git-sha>`. The workflow uses the repository secrets `QUAY_ROBOT_ACCOUNT` and `QUAY_ROBOT_PWD`. It caches the patched TorchNPU and Triton wheels independently in Quay, so changing a recipe or the launch script can reuse both builds.
 
+## Qwen4-35B-A3B RL development image
+
+The workflow also publishes `950-qwen4` and `950-qwen4-<git-sha>`. [docker/Dockerfile.qwen4](docker/Dockerfile.qwen4) inherits the same build's RL image by digest, reuses its patched TorchNPU and Triton-Ascend wheels and installs the prebuilt A5 FLA wheel pinned by [PR 425](https://gitcode.com/Ascend/torchtitan-ascend/pull/425) (`26.11.0.dev20261207+db3d36b`). The build checks for the native libraries, BishengIR compiler and Ascend 950 convolution and GDN kernels without loading the host driver.
+
+For development on an Ascend host, open a shell with the NPUs you plan to use.
+
+```bash
+docker run --rm -it --runtime=ascend --ipc=host \
+  -e ASCEND_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 \
+  quay.io/lxb007981/torchtitan_ascend:950-qwen4 bash
+```
+
+The active editable package in `/opt/torchtitan-ascend` retains PR 326's RL launcher and default Qwen3 recipe. The separate source tree at `/opt/torchtitan-ascend-qwen4` contains PR 425's native pretraining model and recipe at `8a6ccfe`. It stays off the Python import path because it lacks the RL launcher. Qwen4 RL still needs a recipe, generator integration and policy weight transfer validation on NPUs. The optional `vllm_ascend_C` extension remains disabled because its build requires PyTorch 2.13 and this image uses 2.15.
+
 ## Mirror release images to Alibaba Cloud ACR
 
 After a successful Quay publish, the build workflow copies `950-<git-sha>`, `950`, and `latest` to the same tags in ACR. Set the repository secret `ACR_IMAGE` to the full destination repository path (registry hostname, namespace, and repository name, without a URL scheme or tag). Set `ACR_USERNAME` and `ACR_PASSWORD` to registry credentials with push access.
@@ -12,7 +26,7 @@ To sync an existing build, select **Actions → Sync Ascend 950 image to ACR →
 gh workflow run sync-acr.yml --ref main -f build_sha="$(git rev-parse HEAD)"
 ```
 
-The versioned tag comes from the selected build. The two rolling tags follow their current values on Quay, including when you sync an older build.
+Automatic sync includes the Qwen4 tags when their build succeeds. For manual sync of a build that published those tags, select `include_qwen4` or add `-f include_qwen4=true` to the command. Versioned tags come from the selected build. Rolling tags follow their current values on Quay, including when you sync an older build.
 
 ## Launch Qwen3-0.6B
 

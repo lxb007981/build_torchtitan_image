@@ -7,7 +7,15 @@ on:
         description: Full commit SHA of the image published to Quay
         required: true
         type: string
+      include_qwen4:
+        description: Also copy Qwen4 development tags if the build published them
+        type: boolean
+        default: false
   workflow_call:
+    inputs:
+      include_qwen4:
+        type: boolean
+        default: false
     secrets:
       ACR_IMAGE:
         required: true
@@ -29,6 +37,7 @@ jobs:
       - name: Select Quay release tags
         env:
           BUILD_SHA: ${{ inputs.build_sha || github.sha }}
+          INCLUDE_QWEN4: ${{ inputs.include_qwen4 }}
           QUAY_IMAGE: quay.io/lxb007981/torchtitan_ascend
           ACR_IMAGE: ${{ secrets.ACR_IMAGE }}
         run: |
@@ -39,7 +48,11 @@ jobs:
           : "${ACR_IMAGE:?Set ACR_IMAGE to the full ACR repository path}"
           jq -n --arg registry "${ACR_IMAGE%%/*}" \
             '{($registry): {username: "${ACR_USERNAME}", password: "${ACR_PASSWORD}"}}' > auth.json
-          jq -n --arg source "$QUAY_IMAGE:950-$BUILD_SHA,950,latest" --arg target "$ACR_IMAGE" \
+          tags="950-$BUILD_SHA,950,latest"
+          if [[ "$INCLUDE_QWEN4" == true ]]; then
+            tags+=",950-qwen4-$BUILD_SHA,950-qwen4"
+          fi
+          jq -n --arg source "$QUAY_IMAGE:$tags" --arg target "$ACR_IMAGE" \
             '{($source): $target}' > images.json
 
       - name: Copy release tags to ACR

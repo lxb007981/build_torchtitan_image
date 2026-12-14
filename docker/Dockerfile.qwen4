@@ -1,0 +1,39 @@
+# syntax=docker/dockerfile:1.7
+# CI supplies the digest of the RL image built from the same commit.
+ARG RL_IMAGE=quay.io/lxb007981/torchtitan_ascend:950
+FROM ${RL_IMAGE}
+SHELL ["/bin/bash", "-eo", "pipefail", "-c"]
+
+# PR 425 has no RL launcher. Keep PR 326 editable and put the model source
+# outside the import path until the two Python implementations are integrated.
+ARG QWEN4_REV=8a6ccfe910ac51e8ce43ea9942c1cdda56226a6f
+RUN <<'BASH'
+git init -q /opt/torchtitan-ascend-qwen4
+cd /opt/torchtitan-ascend-qwen4
+git fetch --depth=1 https://atomgit.com/Ascend/torchtitan-ascend.git "$QWEN4_REV"
+git checkout -q --detach FETCH_HEAD
+rm -rf .git
+cp constraints.txt "$UV_CONSTRAINT"
+fla_requirement=$(grep '^flash-linear-attention-npu-a5==' constraints.txt)
+uv pip install --no-deps --only-binary :all: \
+    --index-url https://mirrors.huaweicloud.com/ascend/repos/pypi/nightly/ \
+    "$fla_requirement"
+BASH
+
+# Check installed binaries without loading the NPU driver on the ARM64 runner.
+RUN <<'BASH'
+site="$VIRTUAL_ENV/lib/python3.12/site-packages"
+test -s "$site/torch_npu/lib/libtorch_npu.so"
+compgen -G "$site/triton/_C/libtriton*.so" >/dev/null
+test -x "$site/triton/backends/ascend/bishengir/bin/bishengir-compile"
+vendor="$site/fla_npu/opp/vendors/fla_npu_transformer"
+test -s "$site/fla_npu/libfla_npu_stable.so"
+test -s "$vendor/op_api/lib/libcust_opapi.so"
+for op in causal_conv1d causal_conv1d_bwd chunk_gated_delta_rule_fwd \
+          chunk_gated_delta_rule_bwd_dhu chunk_gated_delta_rule_bwd_finalize recurrent_gated_delta_rule; do
+    compgen -G "$vendor/op_impl/ai_core/tbe/kernel/ascend950/$op/*.o" >/dev/null || {
+        echo "Missing Ascend 950 FLA kernel: $op" >&2
+        exit 1
+    }
+done
+BASH
