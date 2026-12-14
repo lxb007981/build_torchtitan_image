@@ -86,27 +86,29 @@ COPY docker/overrides.txt /opt/overrides.txt
 ENV UV_CONSTRAINT=/opt/constraints.txt UV_OVERRIDE=/opt/overrides.txt
 RUN uv pip install --index https://mirrors.huaweicloud.com/ascend/repos/pypi/nightly/ \
         --no-deps flash-linear-attention-npu-a5
-ARG VLLM_REV=ced6857afa0ea7b2e3f0846a62e1394e90f15607
+ARG VLLM_VERSION=0.34.0
+ARG VLLM_REV=62d4bc3c7e33b1b6c906e233e6af2d3506c482ca
 RUN <<'BASH'
 git init -q /build/vllm
 cd /build/vllm
 git fetch --depth=1 https://github.com/vllm-project/vllm.git "$VLLM_REV"
 git checkout -q --detach FETCH_HEAD
 uv pip install -r requirements/common.txt setuptools-scm setuptools-rust wheel packaging \
-    transformers==5.14.1 decorator numba scipy expecttest msgpack \
-    'ml_dtypes>=0.5.4,<0.7' fastokens==0.2.0 concurrent-log-handler
-VLLM_TARGET_DEVICE=empty VLLM_VERSION_OVERRIDE=0.30.0 python -m pip install --no-build-isolation --no-deps .
+    transformers==5.19.0 decorator numba scipy expecttest msgpack \
+    'ml_dtypes>=0.5.4,<0.7' fastokens==0.3.5 concurrent-log-handler
+VLLM_TARGET_DEVICE=empty VLLM_VERSION_OVERRIDE="$VLLM_VERSION" python -m pip install --no-build-isolation --no-deps .
 cd / && rm -rf /build/vllm
 BASH
-ARG VLLM_ASCEND_REV=8add94bfda47df52ce9fdb5ed5452e1648ddebe9
+# vllm-ascend releases/v0.34.0
+ARG VLLM_ASCEND_REV=8ee89da7e8d6ab16da74a69eda70f198c5aa0110
 RUN <<'BASH'
 git init -q /build/vllm-ascend
 cd /build/vllm-ascend
 git fetch --depth=1 https://github.com/vllm-project/vllm-ascend.git "$VLLM_ASCEND_REV"
 git checkout -q --detach FETCH_HEAD
 # The resident A5 engine uses TorchNPU paged attention and FLA for KDA.
-# The optional vllm_ascend_C extension targets the Torch 2.10 ABI.
-SOC_VERSION=ascend950dt_9582 COMPILE_CUSTOM_KERNELS=0 SETUPTOOLS_SCM_PRETEND_VERSION=0.30.0 \
+# The optional vllm_ascend_C extension targets the Torch 2.13 ABI.
+SOC_VERSION=ascend950dt_9582 COMPILE_CUSTOM_KERNELS=0 SETUPTOOLS_SCM_PRETEND_VERSION="$VLLM_VERSION" \
     python -m pip install --no-deps --no-build-isolation .
 cd / && rm -rf /build/vllm-ascend
 BASH
@@ -122,6 +124,10 @@ RUN git init -q && git fetch --depth=1 https://github.com/pytorch/torchtitan.git
 ARG TORCHSTORE_REV=a219401a9dc5923420de5e4350bc6fb1f50e1f63
 RUN uv pip install --no-deps "git+https://github.com/meta-pytorch/torchstore.git@${TORCHSTORE_REV}"
 COPY --from=ascend-source /opt/torchtitan-ascend /opt/torchtitan-ascend
+# Adapt the pinned RL generator to vLLM 0.34's config name and Ascend's moved GDN backend.
+RUN cd /opt/torchtitan-ascend/torchtitan_ascend/experiments/rl/generator/vllm \
+    && sed -i 's/PretrainedConfig/PreTrainedConfig/g' engine.py \
+    && sed -i 's/vllm_ascend\.ops\.gdn_attn_builder/vllm_ascend.attention.gdn_attn_builder/' kda.py
 # Importing vllm_ascend initializes TorchNPU and requires the host driver.
 # Check the SoC recorded by the wheel builder directly on the hosted runner.
 RUN uv pip install --no-deps -e /opt/torchtitan-ascend \
