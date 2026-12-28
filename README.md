@@ -16,6 +16,19 @@ docker run --rm -it --runtime=ascend --ipc=host \
 
 The active editable package in `/opt/torchtitan-ascend` retains PR 326's RL launcher and default Qwen3 recipe. The separate source tree at `/opt/torchtitan-ascend-qwen4` contains PR 425's native pretraining model and recipe at `8a6ccfe`. It stays off the Python import path because it lacks the RL launcher. Qwen4 RL still needs a recipe, generator integration and policy weight transfer validation on NPUs. The optional `vllm_ascend_C` extension remains disabled because its build requires PyTorch 2.13 and this image uses 2.15.
 
+## verl with SpeCo and Uni-Agent
+
+After the Qwen4 step, the same `publish` job builds [the verl A5 image](docker/verl/Dockerfile.ascend_9.3.0_a5) from [verl's CANN 9.3.0 recipe](https://github.com/verl-project/verl/blob/414dbe46c2368fe39a4a17266e327047e10067bd/docker/ascend/Dockerfile.ascend_9.3.0_a5) and its Megatron-Bridge patch. It installs `verl-speco==0.2.2` and an editable checkout of [Uni-Agent](https://github.com/verl-project/uni-agent) in `/opt/uni-agent`. The workflow skips the cache for the final stage to clone the latest Uni-Agent `main` on each build. It publishes `950-verl-uniagent` and `950-verl-uniagent-<git-sha>` to Quay.
+
+To build locally from the repository root, run
+
+```bash
+docker buildx build --platform linux/arm64 --load -t verl:950 --no-cache-filter uniagent \
+  -f docker/verl/Dockerfile.ascend_9.3.0_a5 docker/verl
+```
+
+Automatic sync includes both verl tags when the verl build succeeds. For manual sync of a build that published those tags, select `include_verl_uniagent` or add `-f include_verl_uniagent=true` to the GitHub CLI command.
+
 ## Mirror release images to Alibaba Cloud ACR
 
 After a successful Quay publish, the build workflow copies `950-<git-sha>`, `950`, and `latest` to the same tags in ACR. Set the repository secret `ACR_IMAGE` to the full destination repository path (registry hostname, namespace, and repository name, without a URL scheme or tag). Set `ACR_USERNAME` and `ACR_PASSWORD` to registry credentials with push access.

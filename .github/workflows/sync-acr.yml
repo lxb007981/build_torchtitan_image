@@ -11,9 +11,16 @@ on:
         description: Also copy Qwen4 development tags if the build published them
         type: boolean
         default: false
+      include_verl_uniagent:
+        description: Also copy verl Uni-Agent tags if the build published them
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       include_qwen4:
+        type: boolean
+        default: false
+      include_verl_uniagent:
         type: boolean
         default: false
     secrets:
@@ -38,6 +45,7 @@ jobs:
         env:
           BUILD_SHA: ${{ inputs.build_sha || github.sha }}
           INCLUDE_QWEN4: ${{ inputs.include_qwen4 }}
+          INCLUDE_VERL_UNIAGENT: ${{ inputs.include_verl_uniagent }}
           QUAY_IMAGE: quay.io/lxb007981/torchtitan_ascend
           ACR_IMAGE: ${{ secrets.ACR_IMAGE }}
         run: |
@@ -51,6 +59,9 @@ jobs:
           tags="950-$BUILD_SHA,950,latest"
           if [[ "$INCLUDE_QWEN4" == true ]]; then
             tags+=",950-qwen4-$BUILD_SHA,950-qwen4"
+          fi
+          if [[ "$INCLUDE_VERL_UNIAGENT" == true ]]; then
+            tags+=",950-verl-uniagent-$BUILD_SHA,950-verl-uniagent"
           fi
           jq -n --arg source "$QUAY_IMAGE:$tags" --arg target "$ACR_IMAGE" \
             '{($source): $target}' > images.json

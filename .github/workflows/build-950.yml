@@ -52,6 +52,8 @@ jobs:
     timeout-minutes: 360
     outputs:
       rl_status: ${{ steps.rl.outcome }}
+      qwen4_status: ${{ steps.qwen4.outcome }}
+      verl_uniagent_status: ${{ steps.verl_uniagent.outcome }}
     steps:
       - *checkout
       - *disk
@@ -77,6 +79,7 @@ jobs:
             type=registry,ref=${{ env.IMAGE }}:cache-950-rl
           cache-to: type=registry,ref=${{ env.IMAGE }}:cache-950-rl,mode=max,oci-mediatypes=true,image-manifest=true
       - name: Publish Qwen4 RL development image
+        id: qwen4
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -87,6 +90,20 @@ jobs:
           tags: |
             ${{ env.IMAGE }}:950-qwen4
             ${{ env.IMAGE }}:950-qwen4-${{ github.sha }}
+      - name: Publish verl with SpeCo and Uni-Agent
+        id: verl_uniagent
+        uses: docker/build-push-action@v6
+        with:
+          context: ./docker/verl
+          file: ./docker/verl/Dockerfile.ascend_9.3.0_a5
+          platforms: linux/arm64
+          no-cache-filters: uniagent
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:950-verl-uniagent
+            ${{ env.IMAGE }}:950-verl-uniagent-${{ github.sha }}
+          cache-from: type=registry,ref=${{ env.IMAGE }}:cache-950-verl-uniagent
+          cache-to: type=registry,ref=${{ env.IMAGE }}:cache-950-verl-uniagent,mode=max,oci-mediatypes=true,image-manifest=true
 
   sync-acr:
     needs: publish
@@ -94,7 +111,8 @@ jobs:
     if: ${{ !cancelled() && needs.publish.outputs.rl_status == 'success' }}
     uses: ./.github/workflows/sync-acr.yml
     with:
-      include_qwen4: ${{ needs.publish.result == 'success' }}
+      include_qwen4: ${{ needs.publish.outputs.qwen4_status == 'success' }}
+      include_verl_uniagent: ${{ needs.publish.outputs.verl_uniagent_status == 'success' }}
     secrets:
       ACR_IMAGE: ${{ secrets.ACR_IMAGE }}
       ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
