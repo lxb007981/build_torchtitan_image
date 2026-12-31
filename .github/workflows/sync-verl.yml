@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: ["sglang-950"]
+        variant: ["sglang-a3"]
     steps:
       - uses: actions/download-artifact@v4
         with:
