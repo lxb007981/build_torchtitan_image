@@ -1,0 +1,84 @@
+name: Mirror verl PR 9708 arm64 images to Alibaba Cloud
+
+on:
+  push:
+    branches: [build/verl-pr-9708-acr]
+    paths: [.github/workflows/sync-verl.yml]
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  RUN_ID: "52938677521"
+  ATTEMPT: "1"
+  QUAY_IMAGE: quay.io/lxb007981/verl
+
+jobs:
+  wait:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Wait for the five native arm64 builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
+          [[ $(gh api "$api" --jq .head_sha) == addad072ef6880fc14c1aaed4740f494b8d19f13 ]]
+          while true; do
+            if jobs=$(gh api "$api/attempts/$ATTEMPT/jobs?per_page=100"); then
+              count=$(jq '[.jobs[] | select((.name | endswith("/ build (arm64)")) and .status == "completed")] | length' <<< "$jobs")
+              echo "$count of 5 arm64 builds completed"
+              if [[ "$count" == 5 ]]; then break; fi
+              if [[ $(gh api "$api" --jq .status) == completed ]]; then break; fi
+            fi
+            sleep 90
+          done
+
+  sync:
+    needs: wait
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [vllm-910b, vllm-a3, vllm-950, sglang-a3, sglang-950]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.RUN_ID }}
+          name: digest-${{ matrix.variant }}-${{ env.RUN_ID }}-${{ env.ATTEMPT }}-arm64
+          path: digests
+      - name: Install Skopeo
+        run: |
+          if ! command -v skopeo; then
+            sudo apt-get update
+            sudo apt-get install -y skopeo
+          fi
+      - name: Copy only the validated linux/arm64 manifest and verify it on ACR
+        env:
+          TAG: uv-test-${{ matrix.variant }}-${{ env.RUN_ID }}-${{ env.ATTEMPT }}
+          ACR_IMAGE: ${{ secrets.ACR_IMAGE }}
+          ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
+          ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=(digests/*)
+          [[ ${#files[@]} == 1 && ${files[0]##*/} =~ ^[0-9a-f]{64}$ ]]
+          digest="sha256:${files[0]##*/}"
+          src="docker://$QUAY_IMAGE@$digest"
+          target="${ACR_IMAGE%/*}/verl"
+          echo "::add-mask::$target"
+          echo "::add-mask::${ACR_IMAGE%%/*}"
+          dst="docker://$target:$TAG"
+          export REGISTRY_AUTH_FILE="$RUNNER_TEMP/auth.json"
+          echo '{"auths":{}}' > "$REGISTRY_AUTH_FILE"
+          trap 'rm -f "$REGISTRY_AUTH_FILE"' EXIT
+          printf '%s' "$ACR_PASSWORD" | skopeo login --username "$ACR_USERNAME" --password-stdin "${ACR_IMAGE%%/*}"
+          skopeo inspect --retry-times 3 --config "$src" | jq -e '.os == "linux" and .architecture == "arm64"'
+          skopeo copy --retry-times 3 --preserve-digests "$src" "$dst"
+          skopeo inspect --retry-times 3 --raw "$dst" > manifest.json
+          echo "${digest#sha256:}  manifest.json" | sha256sum -c -
+          skopeo inspect --retry-times 3 --config "$dst" | jq -e '.os == "linux" and .architecture == "arm64"'
+          echo "Verified verl:$TAG linux/arm64 $digest" | tee -a "$GITHUB_STEP_SUMMARY"
