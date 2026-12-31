@@ -15,44 +15,12 @@ env:
   QUAY_IMAGE: quay.io/lxb007981/verl
 
 jobs:
-  wait:
-    runs-on: ubuntu-latest
-    timeout-minutes: 360
-    outputs:
-      variants: ${{ steps.digests.outputs.variants }}
-    steps:
-      - name: Wait for the five native arm64 builds
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          api="repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
-          [[ $(gh api "$api" --jq .head_sha) == 38bbd38bd8a47209ca269973549294731a54dccf ]]
-          while true; do
-            if jobs=$(gh api "$api/attempts/$ATTEMPT/jobs?per_page=100"); then
-              count=$(jq '[.jobs[] | select((.name | endswith("/ build (arm64)")) and .status == "completed")] | length' <<< "$jobs")
-              echo "$count of 5 arm64 builds completed"
-              if [[ "$count" == 5 ]]; then break; fi
-              if [[ $(gh api "$api" --jq .status) == completed ]]; then break; fi
-            fi
-            sleep 90
-          done
-      - name: Select only validated arm64 images
-        id: digests
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          variants=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?per_page=100" \
-            | jq -c --arg suffix "-$RUN_ID-$ATTEMPT-arm64" '[.artifacts[].name | select(startswith("digest-") and endswith($suffix)) | ltrimstr("digest-") | rtrimstr($suffix)]')
-          echo "variants=$variants" >> "$GITHUB_OUTPUT"
-          [[ "$variants" != "[]" ]]
-
   sync:
-    needs: wait
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        variant: ${{ fromJSON(needs.wait.outputs.variants) }}
+        variant: ["sglang-950"]
     steps:
       - uses: actions/download-artifact@v4
         with:
