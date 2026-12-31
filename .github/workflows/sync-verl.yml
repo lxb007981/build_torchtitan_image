@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: ["sglang-a3"]
+        variant: ["vllm-910b","vllm-a3"]
     steps:
       - uses: actions/download-artifact@v4
         with:
