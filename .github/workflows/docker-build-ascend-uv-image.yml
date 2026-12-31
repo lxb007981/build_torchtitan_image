@@ -23,6 +23,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 env:
   REPO: quay.io/lxb007981/verl
@@ -45,8 +46,37 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: ascend-uv-lock-${{ inputs.snapshot }}
+          name: ascend-uv-lock-52938677521-1
+          run-id: 52938677521
+          github-token: ${{ github.token }}
           path: environments/ascend
+      - name: Adjust the installation environment on hosted runners
+        run: |
+          script=docker/ascend/uv/install.sh
+          # Load CANN libraries first, using the stubs only for missing driver libraries.
+          # Keep the CPU torch build from auto-loading the NPU backend on the runner.
+          sed -i '/^source .*ascend-toolkit\/set_env.sh$/d
+            /export LD_LIBRARY_PATH=/a\    export TORCH_DEVICE_BACKEND_AUTOLOAD=0
+            /source .*nnal\/atb\/set_env.sh/i\    source /usr/local/Ascend/ascend-toolkit/set_env.sh
+          ' "$script"
+          # CANN scans the host object directory recursively. Keep the operator
+          # sources outside the hidden .venv path while mfcli builds the library.
+          python3 - "$script" <<'PY'
+          from pathlib import Path
+          import sys
+          path = Path(sys.argv[1])
+          text = path.read_text()
+          old = '    mfcli kernel install --soc-version "${device^^}"'
+          assert text.count(old) == 1
+          path.write_text(text.replace(old, '''    site=$(python -c 'import sysconfig; print(sysconfig.get_path("platlib"))')
+              mkdir -p /opt/mfbuild
+              mv "$site/memfabric_hybrid" /opt/mfbuild/
+              PYTHONPATH="/opt/mfbuild:${PYTHONPATH:-}" mfcli kernel install --soc-version "${device^^}"
+              mv /opt/mfbuild/memfabric_hybrid "$site/"
+              rmdir /opt/mfbuild'''))
+          PY
+          bash -n "$script"
+          git diff -- "$script"
       - uses: docker/setup-buildx-action@v3
       - &quay
         uses: docker/login-action@v3

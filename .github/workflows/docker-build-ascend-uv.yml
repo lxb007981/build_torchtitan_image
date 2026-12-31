@@ -6,61 +6,10 @@ on:
 
 permissions:
   contents: read
-
-env:
-  VERL_REVISION: 529b39a240275b5fe0e007784a4f74181100d775
-  SNAPSHOT: ${{ github.run_id }}-${{ github.run_attempt }}
+  actions: read
 
 jobs:
-  resolve:
-    runs-on: ubuntu-latest
-    outputs:
-      revision: ${{ env.VERL_REVISION }}
-      snapshot: ${{ env.SNAPSHOT }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          repository: verl-project/verl
-          ref: ${{ env.VERL_REVISION }}
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@v6
-        with:
-          version: "0.13.6"
-          enable-cache: false
-      - name: Resolve all images once
-        working-directory: environments/ascend
-        env:
-          # Metadata only. Avoid device discovery on the ordinary GitHub runner.
-          SOC_VERSION: ascend950dt_9582
-          UV_LOCK_TIMEOUT: "1800"
-          # Metadata resolution needs no nested source trees. The native builds
-          # fetch the submodules they need at the locked commits.
-          GIT_CONFIG_COUNT: "1"
-          GIT_CONFIG_KEY_0: submodule.active
-          GIT_CONFIG_VALUE_0: ":!**"
-        run: |
-          bash prepare.sh
-          uv venv --python 3.12
-          # vLLM imports torch and setuptools-rust from setup.py. Fetch only
-          # the CPU wheel from PyTorch, then resolve its dependencies on PyPI.
-          uv pip install --no-deps 'torch==2.13.0+cpu' --index https://download.pytorch.org/whl/cpu
-          uv pip install torch setuptools==80.10.2 setuptools-scm setuptools-rust wheel
-          uv lock
-          uv lock --check
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ascend-uv-lock-${{ env.SNAPSHOT }}
-          path: |
-            environments/ascend/pyproject.toml
-            environments/ascend/prepare.sh
-            environments/ascend/sources.lock
-            environments/ascend/uv.lock
-          if-no-files-found: error
-          retention-days: 1
-
-  # Each variant publishes as soon as its own two native builds pass.
   image:
-    needs: resolve
     strategy:
       fail-fast: false
       matrix:
@@ -74,8 +23,8 @@ jobs:
     with:
       tag: ${{ matrix.tag }}
       file: ${{ matrix.file }}
-      snapshot: ${{ needs.resolve.outputs.snapshot }}
-      revision: ${{ needs.resolve.outputs.revision }}
+      snapshot: ${{ github.run_id }}-${{ github.run_attempt }}
+      revision: 529b39a240275b5fe0e007784a4f74181100d775
     secrets:
       QUAY_ROBOT_ACCOUNT: ${{ secrets.QUAY_ROBOT_ACCOUNT }}
       QUAY_ROBOT_PWD: ${{ secrets.QUAY_ROBOT_PWD }}
