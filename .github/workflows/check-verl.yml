@@ -16,8 +16,6 @@ jobs:
           ACR_IMAGE: ${{ secrets.ACR_IMAGE }}
           ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
           ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
-          QUAY_USERNAME: ${{ secrets.QUAY_ROBOT_ACCOUNT }}
-          QUAY_PASSWORD: ${{ secrets.QUAY_ROBOT_PWD }}
         shell: python
         run: |
           import os
@@ -34,7 +32,7 @@ jobs:
               realm = urlsplit(opts["realm"])
               assert scheme.lower() == "bearer" and realm.scheme == "https"
               assert realm.hostname == host or (name == "ACR" and realm.hostname.endswith(".aliyuncs.com"))
-              auth = (os.environ[name+"_USERNAME"], os.environ[name+"_PASSWORD"])
+              auth = (os.environ[name+"_USERNAME"].encode(), os.environ[name+"_PASSWORD"].encode())
               token = requests.get(opts["realm"], auth=auth, timeout=30, allow_redirects=False,
                   params={"service": opts["service"], "scope": f"repository:{path}:pull,push"})
               print(name, "authentication", token.status_code)
@@ -54,7 +52,7 @@ jobs:
 
           acr = os.environ["ACR_IMAGE"].rsplit("/", 1)[0] + "/verl"
           results = []
-          for name, image in [("ACR", acr), ("QUAY", "quay.io/lxb007981/verl")]:
+          for name, image in [("ACR", acr)]:
               try:
                   results.append(check(name, image))
               except Exception as ex:
