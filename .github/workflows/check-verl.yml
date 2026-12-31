@@ -1,0 +1,64 @@
+name: Check verl image destinations
+
+on:
+  push:
+    branches: [build/verl-pr-9708-acr]
+    paths: [.github/workflows/check-verl.yml]
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check push access to verl without publishing a tag
+        env:
+          ACR_IMAGE: ${{ secrets.ACR_IMAGE }}
+          ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
+          ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
+          QUAY_USERNAME: ${{ secrets.QUAY_ROBOT_ACCOUNT }}
+          QUAY_PASSWORD: ${{ secrets.QUAY_ROBOT_PWD }}
+        shell: python
+        run: |
+          import os
+          from urllib.parse import urlsplit, urljoin
+          import requests
+          from requests.utils import parse_dict_header
+
+          def check(name, image):
+              host, path = image.split("/", 1)
+              url = f"https://{host}/v2/"
+              challenge = requests.get(url, timeout=30).headers["WWW-Authenticate"]
+              scheme, params = challenge.split(" ", 1)
+              opts = parse_dict_header(params)
+              realm = urlsplit(opts["realm"])
+              assert scheme.lower() == "bearer" and realm.scheme == "https"
+              assert realm.hostname == host or (name == "ACR" and realm.hostname.endswith(".aliyuncs.com"))
+              auth = (os.environ[name+"_USERNAME"], os.environ[name+"_PASSWORD"])
+              token = requests.get(opts["realm"], auth=auth, timeout=30, allow_redirects=False,
+                  params={"service": opts["service"], "scope": f"repository:{path}:pull,push"})
+              print(name, "authentication", token.status_code)
+              if token.status_code != 200:
+                  return False
+              headers = {"Authorization": "Bearer " + token.json()["token"]}
+              endpoint = f"{url}{path}/blobs/uploads/"
+              upload = requests.post(endpoint, headers=headers, timeout=30, allow_redirects=False)
+              print(name, "start empty upload", upload.status_code)
+              if upload.status_code != 202:
+                  return False
+              location = urljoin(endpoint, upload.headers["Location"])
+              if urlsplit(location).netloc == host and urlsplit(location).scheme == "https":
+                  cancel = requests.delete(location, headers=headers, timeout=30, allow_redirects=False)
+                  print(name, "cancel empty upload", cancel.status_code)
+              return True
+
+          acr = os.environ["ACR_IMAGE"].rsplit("/", 1)[0] + "/verl"
+          results = []
+          for name, image in [("ACR", acr), ("QUAY", "quay.io/lxb007981/verl")]:
+              try:
+                  results.append(check(name, image))
+              except Exception as ex:
+                  print(name, type(ex).__name__)
+                  results.append(False)
+          if not all(results):
+              raise SystemExit(1)
